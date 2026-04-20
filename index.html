@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>e-러닝 교육 신청 시스템</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/signature_pad@4.0.0/dist/signature_pad.umd.min.js"></script>
+    <style>
+        body { font-family: sans-serif; line-height: 1.6; max-width: 800px; margin: 20px auto; padding: 0 20px; }
+        .section { border: 1px solid #ddd; padding: 20px; margin-bottom: 20px; border-radius: 8px; }
+        .admin-panel { background: #f4f4f4; border-color: #ccc; }
+        label { display: block; margin: 10px 0 5px; font-weight: bold; }
+        input, select { width: 100%; padding: 8px; box-sizing: border-box; }
+        #signature-pad { border: 1px solid #000; width: 100%; height: 200px; background: #fff; }
+        .btn { background: #007bff; color: #fff; border: none; padding: 10px 20px; cursor: pointer; border-radius: 4px; margin-top: 10px; }
+        .btn-clear { background: #6c757d; }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+<h2>e-러닝 교육 신청서</h2>
+
+<div class="section admin-panel">
+    <h3>[관리자 설정]</h3>
+    <label>1. 과정 엑셀(CSV) 업로드</label>
+    <input type="file" id="courseFile" accept=".csv, .xlsx">
+    
+    <label>2. 신청 가능 기간 설정</label>
+    <div style="display: flex; gap: 10px;">
+        <input type="date" id="startDate"> ~ <input type="date" id="endDate">
+    </div>
+</div>
+
+<div id="applicationForm" class="section">
+    <h3>[교육 신청 정보]</h3>
+    
+    <label>사번 입력</label>
+    <input type="text" id="empId" placeholder="사번을 입력하고 엔터를 누르세요" onchange="lookupEmployee()">
+
+    <div id="userInfo" class="hidden">
+        <label>부서</label>
+        <input type="text" id="dept" readonly>
+        <label>성명</label>
+        <input type="text" id="name" readonly>
+    </div>
+
+    <label>수강 희망 과정 선택</label>
+    <select id="courseSelect">
+        <option value="">과정 파일을 먼저 업로드해주세요</option>
+    </select>
+
+    <label>서명</label>
+    <canvas id="signature-pad"></canvas>
+    <button type="button" class="btn btn-clear" onclick="signaturePad.clear()">서명 지우기</button>
+
+    <button type="button" class="btn" onclick="submitForm()">신청하기</button>
+</div>
+
+<script>
+    // 가상의 사원 데이터 (개인정보 보관용 JSON 대용)
+    const employeeMaster = {
+        "2024001": { name: "홍길동", dept: "인사팀" },
+        "2024002": { name: "김철수", dept: "IT지원팀" },
+        "2024003": { name: "이영희", dept: "영업기획팀" }
+    };
+
+    // 서명 패드 설정
+    const canvas = document.getElementById('signature-pad');
+    const signaturePad = new SignaturePad(canvas);
+
+    // 1. 엑셀 파일 읽기 (과정 갱신)
+    document.getElementById('courseFile').addEventListener('change', function(e) {
+        const file = e.target.files[0];
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const data = new Uint8Array(e.target.result);
+            const workbook = XLSX.read(data, {type: 'array'});
+            const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+            const jsonData = XLSX.utils.sheet_to_json(firstSheet);
+            
+            const select = document.getElementById('courseSelect');
+            select.innerHTML = '<option value="">과정을 선택하세요</option>';
+            jsonData.forEach(course => {
+                const opt = document.createElement('option');
+                opt.value = course['과정코드'];
+                opt.textContent = `[${course['과정코드']}] ${course['과정명']} (${course['수강료']}원)`;
+                select.appendChild(opt);
+            });
+            alert('과정 목록이 갱신되었습니다.');
+        };
+        reader.readAsArrayBuffer(file);
+    });
+
+    // 2. 사번 조회 함수
+    function lookupEmployee() {
+        const id = document.getElementById('empId').value;
+        const infoDiv = document.getElementById('userInfo');
+        if (employeeMaster[id]) {
+            document.getElementById('name').value = employeeMaster[id].name;
+            document.getElementById('dept').value = employeeMaster[id].dept;
+            infoDiv.classList.remove('hidden');
+        } else {
+            alert('등록되지 않은 사번입니다.');
+            infoDiv.classList.add('hidden');
+        }
+    }
+
+    // 3. 신청 하기 (DB 저장 대신 콘솔 출력 및 확인창)
+    function submitForm() {
+        // 기간 체크
+        const now = new Date().toISOString().split('T')[0];
+        const start = document.getElementById('startDate').value;
+        const end = document.getElementById('endDate').value;
+
+        if (start && end && (now < start || now > end)) {
+            alert('현재는 신청 기간이 아닙니다. (신청 가능 기간: ' + start + ' ~ ' + end + ')');
+            return;
+        }
+
+        if (signaturePad.isEmpty()) {
+            alert('서명을 해주세요.');
+            return;
+        }
+
+        const result = {
+            empId: document.getElementById('empId').value,
+            name: document.getElementById('name').value,
+            course: document.getElementById('courseSelect').value,
+            signature: signaturePad.toDataURL(), // 서명을 이미지 데이터로 변환
+            date: new Date().toLocaleString()
+        };
+
+        console.log('DB 저장 데이터:', result);
+        alert(result.name + '님의 신청이 완료되었습니다. (데이터는 브라우저 콘솔에서 확인 가능)');
+    }
+</script>
+
+</body>
+</html>
